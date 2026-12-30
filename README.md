@@ -12,7 +12,8 @@
   <a href="https://navaneethvijay.github.io/gitbar/">Website</a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
-  <a href="#screenshots">Screenshots</a>
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="https://buymeacoffee.com/navaneethvijay">Buy me a coffee</a>
 </p>
 
 <p align="center">
@@ -187,6 +188,12 @@ make clean    # remove build output and the generated project
 
 - **More providers.** Bitbucket, as a self-contained module on the existing provider architecture.
 - **Repo overview** in the main window.
+
+## Support
+
+gitbar is free and open source. If it saves you time, you can buy me a coffee.
+
+<a href="https://buymeacoffee.com/navaneethvijay"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
 
 ## Author
 
