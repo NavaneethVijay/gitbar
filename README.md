@@ -24,6 +24,10 @@
 </p>
 
 <p align="center">
+  <a href="https://buymeacoffee.com/navaneethvijay"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
+</p>
+
+<p align="center">
   <img src="docs/assets/screens/main-review-requested.png" width="100%" alt="gitbar main window: Review Requested across every repo, with a pull request open">
 </p>
 
