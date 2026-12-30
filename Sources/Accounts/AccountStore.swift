@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Connected accounts, across every provider — metadata persisted to
@@ -5,6 +6,11 @@ import Foundation
 @MainActor
 final class AccountStore: ObservableObject {
     @Published private(set) var accounts: [Account] = []
+
+    /// An account's token was swapped (Replace Token, or re-adding the same
+    /// account). Stores that cache a client per account drop it on this —
+    /// a cached client keeps sending the old token.
+    let tokenReplaced = PassthroughSubject<UUID, Never>()
 
     private static let defaultsKey = "gitbar.accounts"
 
@@ -44,6 +50,7 @@ final class AccountStore: ObservableObject {
             KeychainStore.store(token: token, for: accounts[index].id.uuidString)
             accounts[index].access = access
             persist()
+            tokenReplaced.send(accounts[index].id)
             return accounts[index]
         }
         let account = Account(id: UUID(), provider: provider, host: host, login: profile.login,
@@ -52,6 +59,28 @@ final class AccountStore: ObservableObject {
         accounts.append(account)
         persist()
         return account
+    }
+
+    /// Swaps an account's token — for one that expired or was revoked —
+    /// keeping its favorites, color and settings. The new token is validated
+    /// first and must sign in as the same user; nothing changes otherwise.
+    func replaceToken(for account: Account, with token: String) async throws {
+        let client = try ProviderRegistry.makeClient(kind: account.provider, host: account.host, token: token)
+        let profile = try await client.validate()
+        guard profile.login.caseInsensitiveCompare(account.login) == .orderedSame else {
+            throw ProviderError.validationFailed(
+                "That token belongs to @\(profile.login), not @\(account.login). To use it, add it as another account.")
+        }
+        let access = try? await client.tokenAccess()
+        guard let index = accounts.firstIndex(where: { $0.id == account.id }) else {
+            throw ProviderError.accountUnavailable
+        }
+        KeychainStore.store(token: token, for: account.id.uuidString)
+        accounts[index].name = profile.name
+        accounts[index].avatarURL = profile.avatarURL
+        accounts[index].access = access
+        persist()
+        tokenReplaced.send(account.id)
     }
 
     /// Re-reads what the token can do (e.g. after editing its scopes on the

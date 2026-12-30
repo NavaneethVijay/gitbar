@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Observation
 
@@ -46,8 +47,17 @@ final class NotificationStore {
     /// baseline silently instead of alerting on the whole backlog.
     private static let baselinedKey = "gitbar.notifications.baselined"
 
+    @ObservationIgnored private var tokenSubscription: AnyCancellable?
+
     init(accountStore: AccountStore) {
         self.accountStore = accountStore
+        // A replaced token needs a new client; re-poll that account now.
+        tokenSubscription = accountStore.tokenReplaced.sink { [weak self] accountID in
+            guard let self else { return }
+            clientCache[accountID] = nil
+            nextPollAt[accountID] = nil
+            Task { await self.refresh(force: true) }
+        }
     }
 
     // MARK: - Polling

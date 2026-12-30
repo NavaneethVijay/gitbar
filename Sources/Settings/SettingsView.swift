@@ -420,6 +420,9 @@ private struct AccountDetailView: View {
     @State private var searchText = ""
     @State private var toast: String?
     @State private var toastDismissal: Task<Void, Never>?
+    @State private var isReplacingToken = false
+    /// The provider refused the stored token (expired or revoked).
+    @State private var tokenRejected = false
 
     private var filteredRepos: [RemoteRepo] {
         guard !searchText.isEmpty else { return repos }
@@ -445,7 +448,8 @@ private struct AccountDetailView: View {
                     .foregroundStyle(.secondary)
             }
 
-            TokenAccessSection(account: account, accountStore: accountStore)
+            TokenAccessSection(account: account, accountStore: accountStore,
+                               isRejected: tokenRejected, onReplace: { isReplacingToken = true })
 
             Section {
                 if let errorMessage {
@@ -489,9 +493,20 @@ private struct AccountDetailView: View {
         .searchable(text: $searchText, placement: .toolbar, prompt: "Search repositories")
         .toolbar {
             ToolbarItem {
+                Button("Replace Token", systemImage: "key") { isReplacingToken = true }
+                    .help("Replace this account's access token")
+            }
+            ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") { refresh(announce: true) }
                     .disabled(isLoading)
                     .help("Reload repositories")
+            }
+        }
+        .sheet(isPresented: $isReplacingToken) {
+            ReplaceTokenSheet(account: account, accountStore: accountStore) {
+                tokenRejected = false
+                showToast("Token updated")
+                refresh()
             }
         }
         .overlay(alignment: .bottom) {
@@ -551,13 +566,104 @@ private struct AccountDetailView: View {
         Task {
             do {
                 repos = try await accountStore.repositories(for: account)
+                tokenRejected = false
                 if announce {
                     showToast("Refreshed \(repos.count) repositories")
                 }
+            } catch ProviderError.invalidToken {
+                tokenRejected = true
+                errorMessage = "\(account.provider.displayName) rejected this account's token."
             } catch {
                 errorMessage = error.localizedDescription
             }
             isLoading = false
+        }
+    }
+}
+
+// MARK: - Replace token
+
+/// Swaps an expired or revoked token without disconnecting — favorites,
+/// color and settings stay. `AccountStore.replaceToken` checks the new token
+/// signs in as the same user before storing it.
+private struct ReplaceTokenSheet: View {
+    let account: Account
+    @ObservedObject var accountStore: AccountStore
+    var onReplaced: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var token = ""
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    private var trimmedToken: String { token.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var footer: AttributedString {
+        var text = account.provider.tokenRequirements
+        if let url = account.provider.tokenHelpURL(host: account.host) {
+            let label = url.host.map { $0 + url.path } ?? url.absoluteString
+            text += " Generate one at [\(label)](\(url.absoluteString))."
+        }
+        text += " It must belong to @\(account.login); your favorites and settings are kept."
+        return (try? AttributedString(markdown: text)) ?? AttributedString(text)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    LabeledContent("Account", value: "@\(account.login)")
+                    LabeledContent("Server", value: account.host)
+                    SecureField("New token", text: $token, prompt: Text(account.provider.tokenPlaceholder))
+                        .disabled(isSaving)
+                        .onSubmit(save)
+                } header: {
+                    Text("Replace Token")
+                } footer: {
+                    Text(footer)
+                        .foregroundStyle(.secondary)
+                }
+
+                if let errorMessage {
+                    Section {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                if isSaving {
+                    ProgressView().controlSize(.small)
+                }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Replace", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(trimmedToken.isEmpty || isSaving)
+            }
+            .controlSize(.large)
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 460)
+    }
+
+    private func save() {
+        guard !trimmedToken.isEmpty, !isSaving else { return }
+        errorMessage = nil
+        isSaving = true
+        let newToken = trimmedToken
+        Task {
+            do {
+                try await accountStore.replaceToken(for: account, with: newToken)
+                onReplaced()
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isSaving = false
         }
     }
 }
@@ -601,10 +707,20 @@ private struct AccountColorPicker: View {
 private struct TokenAccessSection: View {
     let account: Account
     @ObservedObject var accountStore: AccountStore
+    var isRejected = false
+    var onReplace: () -> Void = {}
     @State private var isChecking = false
 
     var body: some View {
         Section {
+            if isRejected {
+                HStack {
+                    Label("Rejected — it may have expired or been revoked.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Replace Token…", action: onReplace)
+                }
+            }
             if let access = account.access {
                 AccessRow(title: "Read repositories", level: access.readRepositories, note: access.notes["readRepositories"])
                 AccessRow(title: "Review & create pull requests", level: access.writePullRequests, note: access.notes["writePullRequests"])

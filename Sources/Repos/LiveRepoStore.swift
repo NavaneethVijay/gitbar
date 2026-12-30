@@ -113,9 +113,16 @@ final class LiveRepoStore {
         accountsSubscription = accountStore.$accounts.sink { [weak self] accounts in
             self?.assign(\.accountBadges, Self.badges(for: accounts))
         }
+        // A replaced token needs a new client, then fresh data from it.
+        tokenSubscription = accountStore.tokenReplaced.sink { [weak self] accountID in
+            guard let self else { return }
+            clientCache[accountID] = nil
+            Task { await self.refresh(force: true) }
+        }
     }
 
     @ObservationIgnored private var accountsSubscription: AnyCancellable?
+    @ObservationIgnored private var tokenSubscription: AnyCancellable?
 
     /// What the repo list shows about a repo's account: its color, and a
     /// "Provider · @login" tooltip.
